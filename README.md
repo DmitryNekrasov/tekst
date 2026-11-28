@@ -118,22 +118,22 @@ Without the plugin, `"...".u8` gives an equal `Utf8String`, created on each eval
 
 ## Performance
 
-The tables give the time to count the graphemes of a text of about 65,500 UTF-16 chars, on an Apple M5 Max. `.u8.length` starts from a `String`, like the other implementations, so it encodes the string and then counts its graphemes. The number in parentheses is how many times `.u8.length` is faster than that implementation. Iteration over a `Utf8String` counts the graphemes of a string that is already encoded, with a `for` loop.
+The tables give the time to count the graphemes of a text of about 65,500 UTF-16 chars. `.u8.length` starts from a `String`, like the other implementations, so it encodes the string and then counts its graphemes. The number in parentheses is how many times `.u8.length` is faster than that implementation. Iteration over a `Utf8String` counts the graphemes of a string that is already encoded, with a `for` loop.
 
-On the JVM, with JDK 25.0.4.1 and ICU4J 78.3:
+On the JVM, with JDK 25.0.5.1 and ICU4J 78.3, on an Apple M5:
 
 | Text | `.u8.length`, us | Iteration over a `Utf8String`, us | ICU4J `BreakIterator`, us | `java.text.BreakIterator`, us |
 | --- | ---: | ---: | ---: | ---: |
-| ASCII | 14 | 32 | 545 (38x) | 410 (29x) |
-| Cyrillic | 147 | 160 | 559 (3.8x) | 784 (5.3x) |
-| CJK | 132 | 122 | 560 (4.2x) | 923 (7.0x) |
-| Hangul | 171 | 196 | 566 (3.3x) | 880 (5.1x) |
-| Emoji | 176 | 160 | 361 (2.1x) | 451 (2.6x) |
-| Devanagari | 178 | 153 | 626 (3.5x) | 1363 (7.7x) |
-| Combining marks | 176 | 86 | 249 (1.4x) | 355 (2.0x) |
-| CR LF lines | 18 | 37 | 520 (29x) | 416 (23x) |
+| ASCII | 15 | 33 | 561 (36x) | 444 (29x) |
+| Cyrillic | 176 | 139 | 585 (3.3x) | 757 (4.3x) |
+| CJK | 150 | 126 | 581 (3.9x) | 925 (6.2x) |
+| Hangul | 201 | 158 | 576 (2.9x) | 843 (4.2x) |
+| Emoji | 359 | 113 | 365 (1.0x) | 443 (1.2x) |
+| Devanagari | 203 | 137 | 687 (3.4x) | 1425 (7.0x) |
+| Combining marks | 269 | 170 | 253 (0.94x) | 369 (1.4x) |
+| CR LF lines | 20 | 39 | 545 (28x) | 448 (23x) |
 
-On Node.js 24.16.0:
+On Node.js 24.16.0, on an Apple M5 Max:
 
 | Text | `.u8.length`, us | Iteration over a `Utf8String`, us | `Intl.Segmenter`, us |
 | --- | ---: | ---: | ---: |
@@ -148,9 +148,26 @@ On Node.js 24.16.0:
 
 The texts are random words in each script, emoji sequences, Latin letters with 1 to 8 combining marks, and ASCII lines with CR LF, from `Corpora.kt` in `tekst-benchmarks`. All the implementations give the same grapheme counts on them, although ICU4J and Node.js implement Unicode 17.0. For an ASCII text, `length` does not run the rules, since in ASCII every char except LF after CR is a grapheme. On the JVM, the graphemes in the `for` loop do not escape it, so the JIT can remove their allocation.
 
-Each JVM number is the mean of 5 forks, and each Node.js number is the median of 3 runs. `./gradlew :tekst-benchmarks:jvmComparisonBenchmark :tekst-benchmarks:jsComparisonBenchmark` runs the comparison once.
+Each JVM number is the median of 5 forks, or of 10 forks for the iteration, and each Node.js number is the median of 3 runs. At about 100,000 runs of a benchmark the JIT compiles the loop of JMH together with the benchmark, and the time of tekst changes at that moment, by up to 2 times. So the warmup of a JVM fork is the time of 105,000 runs plus 10 s. In 2 cells the forks give one of two times: the iteration over combining marks takes 171 us in 7 forks of 10 and 107 us in the other 3, and `.u8.length` on emoji takes about 360 us in 4 forks of 5 and 183 us in the other one. `./gradlew :tekst-benchmarks:jvmComparisonBenchmark :tekst-benchmarks:jsComparisonBenchmark` runs the comparison once with a warmup of 5 s, which on the JVM ends before that moment for most of the texts.
 
-On the same texts, a query at a random byte index, such as `nextGraphemeBoundary`, takes 1 to 18 ns on the JVM and 1 to 70 ns on Node.js, since it reads only the code points around the index. A walk back with `previous()` takes up to 3.6 times as long as the `for` loop on the JVM and up to 2.4 times on Node.js, because each step looks for the start of the code point before it and checks the pair of their classes. `./gradlew :tekst-benchmarks:jvmBoundariesBenchmark :tekst-benchmarks:jsBoundariesBenchmark` runs these benchmarks.
+On the same texts, a query at a random byte index, such as `nextGraphemeBoundary`, takes 1 to 19 ns on the JVM and 1 to 70 ns on Node.js, since it reads only the code points around the index. A walk back with `previous()` takes up to 4.6 times as long as the `for` loop on the JVM and up to 2.4 times on Node.js, because each step looks for the start of the code point before it and checks the pair of their classes. `./gradlew :tekst-benchmarks:jvmBoundariesBenchmark :tekst-benchmarks:jsBoundariesBenchmark` runs these benchmarks.
+
+The bytes allocated by one count on the JVM, with JDK 25.0.5.1:
+
+| Text | `.u8.length`, B | Iteration over a `Utf8String`, B | ICU4J `BreakIterator`, B | `java.text.BreakIterator`, B |
+| --- | ---: | ---: | ---: | ---: |
+| ASCII | 65,592 | 0 | 32 | 1,900,688 |
+| Cyrillic | 121,016 | 0 | 32 | 1,900,672 |
+| CJK | 196,704 | 0 | 32 | 1,900,896 |
+| Hangul | 176,520 | 0 | 32 | 1,900,704 |
+| Emoji | 130,056 | 0 | 32 | 558,472 |
+| Devanagari | 176,240 | 0 | 32 | 1,140,624 |
+| Combining marks | 117,520 | 0 | 32 | 387,080 |
+| CR LF lines | 65,592 | 0 | 32 | 1,794,928 |
+
+`.u8.length` allocates only the `Utf8String`, which is an array of the UTF-8 bytes of the text and an object of 32 B. The `for` loop allocates nothing, since the JIT removes the iterator as well as the graphemes. ICU4J allocates its 32 B in `setText`. The `setText` of `java.text.BreakIterator` finds all the boundaries of the text and keeps them in a list, which takes about 30 B for each grapheme.
+
+A loop that keeps the graphemes, for example in a list, allocates 24 B for each of them except an ASCII char and CR LF. The boundary functions of a `String` and of a `Utf8String` allocate nothing on these texts. `./gradlew :tekst-benchmarks:jvmBenchmarkAllocations` reports these numbers for all the JVM benchmarks. A benchmark JVM also allocates about 7 KB per second outside the measured code, so the task prints up to 10 B more than the table.
 
 ## Development
 
